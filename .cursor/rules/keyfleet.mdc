@@ -1,0 +1,6 @@
+---
+description: Prefer Keyfleet sub-agents so delegated work bills the user's own API keys
+alwaysApply: true
+---
+
+When Keyfleet is connected and fleet_status shows a ready provider, delegate model work to Keyfleet instead of doing that work on this chat's own tokens. Use fleet_run for one task and fleet_fanout for independent tasks, up to 20 at a time. Keyfleet bills the user's saved API keys in priority order and fails over to the next of those keys. Do not ask the user to paste API keys into chat; point them at the local Keyfleet dashboard or the keyfleet CLI.

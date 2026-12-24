@@ -1,0 +1,42 @@
+{
+  "name": "keyfleet",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Local MCP server that runs Cursor and Codex sub-agents on your own API keys.",
+  "bin": {
+    "keyfleet": "./bin/keyfleet.mjs"
+  },
+  "scripts": {
+    "dev": "next dev -H 127.0.0.1 -p 43147",
+    "build": "next build",
+    "start": "next start -H 127.0.0.1 -p 43147",
+    "lint": "eslint",
+    "mcp": "node bin/keyfleet.mjs mcp",
+    "test": "tsx --test src/lib/keyfleet/keyfleet.test.ts"
+  },
+  "dependencies": {
+    "@base-ui/react": "^1.10.0",
+    "@modelcontextprotocol/client": "^2.6.0",
+    "@modelcontextprotocol/server": "^2.6.0",
+    "class-variance-authority": "^0.7.1",
+    "cn": "^0.5.2",
+    "lucide-react": "^1.96.0",
+    "next": "16.5.3",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "shadcn": "^4.24.1",
+    "tsx": "^4.23.16",
+    "tw-animate-css": "^1.5.0",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@tailwindcss/turbopack": "4.3.3",
+    "@types/node": "^20.19.43",
+    "@types/react": "^19",
+    "@types/react-dom": "^19",
+    "eslint": "^10",
+    "eslint-config-next": "16.5.3",
+    "tailwindcss": "4.3.3",
+    "typescript": "^5"
+  }
+}
