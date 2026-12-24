@@ -34,7 +34,8 @@ test("installer connects Codex and Cursor and keeps existing instructions", () =
   assert.match(config, /tool_timeout_sec = 600/);
   const agents = fs.readFileSync(path.join(codex, "AGENTS.md"), "utf8");
   assert.match(agents, /Keep my existing note/);
-  assert.match(agents, /code, build, or do the work through Keyfleet/);
+  assert.match(agents, /Send as much of the job as possible through Keyfleet/);
+  assert.match(agents, /hand that next chunk back to fleet_handoff/);
   const cursor = JSON.parse(fs.readFileSync(path.join(home, ".cursor", "mcp.json"), "utf8"));
   assert.equal(cursor.mcpServers.keyfleet.command, "node");
   assert.equal(fs.existsSync(path.join(home, ".carterware", "keyfleet", "bin", "keyfleet.mjs")), true);

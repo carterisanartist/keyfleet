@@ -28,7 +28,7 @@ Then restart Codex, open the game folder, and say:
 code my game through Keyfleet
 ```
 
-Codex is instructed to call `fleet_handoff`. Keyfleet plans the work and dispatches the sub-agents on your saved keys.
+Codex is instructed to send as much of the job as possible through `fleet_handoff`. Keyfleet plans the work, dispatches the sub-agents on your saved keys, and Codex hands the next hard chunk back if more work remains.
 
 ## Setup prompt
 

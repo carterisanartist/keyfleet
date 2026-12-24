@@ -166,7 +166,7 @@ export function createKeyfleetServer(): McpServer {
     "fleet_handoff",
     {
       description:
-        "Preferred tool. Give it the user's goal. Keyfleet plans the work, runs up to 20 agents on the user's API keys, and returns a short brief. Use this before reading the repo yourself so the parent chat spends fewer tokens.",
+        "Use this for as much of the job as possible. Give it the user's goal or the next hard chunk. Keyfleet plans the work, runs up to 20 agents on the user's API keys, and returns a short brief. Call it again if more hard work remains.",
       inputSchema: z.object({
         goal: z.string().min(1).describe("The user's goal, in a short paragraph."),
         providerId: z.string().optional(),

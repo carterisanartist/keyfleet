@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import Image from "next/image";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -155,7 +156,7 @@ export function KeyfleetDashboard({ initialStatus }: { initialStatus: Status }) 
       <header className="flex flex-col gap-4 border-b border-border pb-6 sm:flex-row sm:items-end sm:justify-between">
         <div>
           <div className="flex items-center gap-3">
-            <img src="/carterware-mark.svg" alt="" width={44} height={44} className="size-11" />
+            <Image src="/carterware-mark.svg" alt="" width={44} height={44} className="size-11" />
             <span className="font-heading text-2xl font-bold tracking-tight">CarterWare</span>
           </div>
           <h1 className="mt-4 max-w-2xl text-4xl font-semibold tracking-tight sm:text-5xl">Keyfleet runs on your keys.</h1>
