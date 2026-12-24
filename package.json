@@ -12,7 +12,7 @@
     "start": "next start -H 127.0.0.1 -p 43147",
     "lint": "eslint",
     "mcp": "node bin/keyfleet.mjs mcp",
-    "test": "tsx --test src/lib/keyfleet/keyfleet.test.ts"
+    "test": "tsx --test src/lib/keyfleet/keyfleet.test.ts scripts/install.test.mjs"
   },
   "dependencies": {
     "@base-ui/react": "^1.10.0",

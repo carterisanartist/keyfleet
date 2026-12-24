@@ -13,8 +13,8 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "Keyfleet",
-  description: "Run Cursor and Codex sub-agents on your own API keys.",
+  title: "CarterWare Keyfleet",
+  description: "Run Codex and Cursor sub-agents on your own API keys.",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
