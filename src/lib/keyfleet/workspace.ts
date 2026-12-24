@@ -59,7 +59,7 @@ export function agentTools(settings: FleetSettings): ToolSpec[] {
   if (settings.allowShell) {
     tools.push({
       name: "run_command",
-      description: "Run a shell command with the workspace as the working directory. Times out after 30 seconds.",
+      description: "Run a shell command with the workspace as the working directory. Times out after 120 seconds.",
       parameters: {
         type: "object",
         properties: { command: { type: "string", description: "Shell command to run." } },
@@ -124,8 +124,8 @@ function runShell(command: string, cwd: string): Promise<string> {
     let output = "";
     const timer = setTimeout(() => {
       child.kill("SIGTERM");
-      reject(new Error("Command timed out after 30 seconds."));
-    }, 30_000);
+      reject(new Error("Command timed out after 120 seconds."));
+    }, 120_000);
     const take = (chunk: Buffer) => {
       if (output.length < MAX_OUTPUT) output += chunk.toString("utf8");
     };

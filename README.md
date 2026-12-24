@@ -26,7 +26,9 @@ powershell -ExecutionPolicy Bypass -File install.ps1
 
 The installer copies Keyfleet to `~/.carterware/keyfleet` (`%USERPROFILE%\.carterware\keyfleet` on Windows), connects it to Codex and Cursor, and opens the token dashboard at [http://127.0.0.1:43147](http://127.0.0.1:43147). Add tokens there. They stay in `~/.keyfleet/config.json`.
 
-Then restart Codex, open the game folder, and say:
+Install once on the computer. Cursor and Codex both use the same saved keys. Several projects can run at the same time: each Cursor or Codex chat works inside the folder it has open. Those chats share the keys, so they also share each provider's rate limit. Keyfleet does not switch folders by itself.
+
+Then restart Codex, open the project folder, and say:
 
 ```text
 code my game through Keyfleet
@@ -50,7 +52,7 @@ Environment variables such as `FABLEAI_API_KEY`, `OPENAI_API_KEY`, `ANTHROPIC_AP
 
 ## What the sub-agents can do
 
-Each agent can list, read, and search the folder Codex was opened in. File writes and shell commands are on by default and can be turned off in the dashboard. Paths cannot leave that folder. Shell commands time out after 30 seconds.
+Each agent can list, read, and search the open project folder. File writes and shell commands are on by default and can be turned off in the dashboard. Paths cannot leave that folder. Shell commands time out after 120 seconds, so a long OS or game build may still need the parent chat to finish the compile.
 
 The parent chat still spends some of its own tokens on the conversation and the handoff. The planning, reading, and drafting bill your keys.
 

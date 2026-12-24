@@ -393,7 +393,8 @@ export function KeyfleetDashboard({ initialStatus }: { initialStatus: Status }) 
                   })} />
                 </label>
                 <div className="flex flex-col gap-1.5">
-                  <Label htmlFor="workspace">Workspace path</Label>
+                  <Label htmlFor="workspace">Pinned workspace path</Label>
+                  <p className="text-sm text-muted-foreground">Leave this blank to use the folder Codex or Cursor has open. Set a path only if every run should stay in one folder.</p>
                   <Input
                     id="workspace"
                     defaultValue={status.settings.workspace}

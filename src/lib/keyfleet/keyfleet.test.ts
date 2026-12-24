@@ -6,7 +6,7 @@ import path from "node:path";
 import test from "node:test";
 import { Client } from "@modelcontextprotocol/client";
 import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
-import { loadConfig, saveProvider, setPriority } from "./config";
+import { loadConfig, saveProvider, saveSettings, setPriority, withCallWorkspace, workspaceRoot } from "./config";
 import { fleetStatus } from "./status";
 import { runFleet } from "./jobs";
 import { parsePlan, runHandoff } from "./handoff";
@@ -71,6 +71,82 @@ test("planner json becomes fleet tasks", () => {
   assert.equal(tasks.length, 2);
   assert.equal(tasks[1]?.prompt, "List routes");
   assert.equal(parsePlan("no json", "fallback goal", 20)[0]?.prompt, "fallback goal");
+});
+
+test("workspace follows the folder the host opened", async () => {
+  await withHome(async () => {
+    const project = await fs.mkdtemp(path.join(os.tmpdir(), "keyfleet-project-"));
+    const previousLaunch = process.env.KEYFLEET_LAUNCH_CWD;
+    const previousWorkspace = process.env.KEYFLEET_WORKSPACE;
+    delete process.env.KEYFLEET_WORKSPACE;
+    process.env.KEYFLEET_LAUNCH_CWD = project;
+    try {
+      const config = await loadConfig();
+      assert.equal(workspaceRoot(config), path.resolve(project));
+      const other = await fs.mkdtemp(path.join(os.tmpdir(), "keyfleet-other-"));
+      const chosen = await withCallWorkspace(other, async () => workspaceRoot(await loadConfig()));
+      assert.equal(chosen, path.resolve(other));
+      await saveSettings({ workspace: other });
+      assert.equal(workspaceRoot(await loadConfig()), path.resolve(other));
+      await fs.rm(other, { recursive: true, force: true });
+    } finally {
+      if (previousLaunch === undefined) delete process.env.KEYFLEET_LAUNCH_CWD;
+      else process.env.KEYFLEET_LAUNCH_CWD = previousLaunch;
+      if (previousWorkspace === undefined) delete process.env.KEYFLEET_WORKSPACE;
+      else process.env.KEYFLEET_WORKSPACE = previousWorkspace;
+      await fs.rm(project, { recursive: true, force: true });
+    }
+  });
+});
+
+test("launcher keeps the folder Codex or Cursor started in", async () => {
+  const project = await fs.mkdtemp(path.join(os.tmpdir(), "keyfleet-launch-"));
+  const home = await fs.mkdtemp(path.join(os.tmpdir(), "keyfleet-home-"));
+  const { spawnSync } = await import("node:child_process");
+  const result = spawnSync(process.execPath, [path.join(process.cwd(), "bin", "keyfleet.mjs"), "status"], {
+    cwd: project,
+    env: { ...process.env, KEYFLEET_HOME: home, KEYFLEET_WORKSPACE: "", KEYFLEET_LAUNCH_CWD: "" },
+    encoding: "utf8",
+  });
+  assert.equal(result.status, 0, result.stderr || result.stdout);
+  const status = JSON.parse(result.stdout) as { workspace: string };
+  assert.equal(status.workspace, path.resolve(project));
+  await fs.rm(project, { recursive: true, force: true });
+  await fs.rm(home, { recursive: true, force: true });
+});
+
+test("two processes can save different keys without dropping either", async () => {
+  const home = await fs.mkdtemp(path.join(os.tmpdir(), "keyfleet-lock-"));
+  const { spawn } = await import("node:child_process");
+  const script = `
+    import { saveProvider } from ${JSON.stringify(path.join(process.cwd(), "src/lib/keyfleet/config.ts"))};
+    const id = process.argv[1];
+    await saveProvider({ id, apiKey: "sk-" + id + "-concurrent-key", model: "test-model", baseUrl: "https://example.com/v1", kind: "openai" });
+  `;
+  const run = (id: string) => new Promise<void>((resolve, reject) => {
+    const child = spawn(process.execPath, ["--import", "tsx", "--input-type=module", "-e", script, id], {
+      env: { ...process.env, KEYFLEET_HOME: home },
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+    let err = "";
+    child.stderr.on("data", (chunk) => { err += chunk.toString(); });
+    child.on("exit", (code) => code === 0 ? resolve() : reject(new Error(err || `exit ${code}`)));
+  });
+  try {
+    await Promise.all([run("alpha"), run("bravo")]);
+    const previous = process.env.KEYFLEET_HOME;
+    process.env.KEYFLEET_HOME = home;
+    try {
+      const config = await loadConfig();
+      assert.equal(config.providers.alpha?.apiKey, "sk-alpha-concurrent-key");
+      assert.equal(config.providers.bravo?.apiKey, "sk-bravo-concurrent-key");
+    } finally {
+      if (previous === undefined) delete process.env.KEYFLEET_HOME;
+      else process.env.KEYFLEET_HOME = previous;
+    }
+  } finally {
+    await fs.rm(home, { recursive: true, force: true });
+  }
 });
 
 test("workspace paths cannot escape the root", () => {
@@ -243,7 +319,8 @@ test("MCP lists fleet tools over stdio", async () => {
     const text = status.content?.[0] && "text" in status.content[0] ? status.content[0].text : "";
     assert.match(text, /readyCount/);
     assert.match(text, /fleet_handoff/);
-    assert.equal(text.includes("install"), false);
+    assert.match(text, /absolute path of the folder/);
+    assert.equal(text.includes("mcpServers"), false);
   } finally {
     await client.close();
     await fs.rm(home, { recursive: true, force: true });

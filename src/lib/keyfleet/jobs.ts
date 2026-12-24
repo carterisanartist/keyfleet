@@ -2,7 +2,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { jobsDir, usagePath, fleetHome } from "./paths";
 import type { AgentResult, FanoutTask, FleetJob } from "./types";
-import { loadConfig } from "./config";
+import { loadConfig, withCallWorkspace } from "./config";
 import { mapPool, runAgent } from "./agent";
 
 async function ensureJobs(): Promise<void> {
@@ -61,7 +61,11 @@ export function newJobId(): string {
   return `job-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
 }
 
-export async function runFleet(tasks: FanoutTask[], options?: { concurrency?: number; jobId?: string }): Promise<FleetJob> {
+export async function runFleet(tasks: FanoutTask[], options?: { concurrency?: number; jobId?: string; workspace?: string }): Promise<FleetJob> {
+  return withCallWorkspace(options?.workspace, () => runFleetInWorkspace(tasks, options));
+}
+
+async function runFleetInWorkspace(tasks: FanoutTask[], options?: { concurrency?: number; jobId?: string }): Promise<FleetJob> {
   const config = await loadConfig();
   if (tasks.length === 0) throw new Error("Add at least one task.");
   if (tasks.length > config.settings.maxAgents) {

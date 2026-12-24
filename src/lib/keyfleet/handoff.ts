@@ -1,4 +1,4 @@
-import { loadConfig } from "./config";
+import { loadConfig, withCallWorkspace, workspaceRoot } from "./config";
 import { runFleet } from "./jobs";
 import { routeCompletion } from "./router";
 import type { FanoutTask, Usage } from "./types";
@@ -43,10 +43,15 @@ function clip(text: string, max: number): string {
   return `${text.slice(0, max)}\n…`;
 }
 
-export async function runHandoff(goal: string, options?: { providerId?: string; model?: string }) {
+export async function runHandoff(goal: string, options?: { providerId?: string; model?: string; workspace?: string }) {
   const trimmed = goal.trim();
   if (!trimmed) throw new Error("Handoff needs a goal.");
+  return withCallWorkspace(options?.workspace, () => runHandoffInWorkspace(trimmed, options));
+}
+
+async function runHandoffInWorkspace(trimmed: string, options?: { providerId?: string; model?: string; workspace?: string }) {
   const config = await loadConfig();
+  const workspace = workspaceRoot(config);
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 8 * 60_000);
   let usage: Usage = { inputTokens: 0, outputTokens: 0 };
@@ -54,7 +59,7 @@ export async function runHandoff(goal: string, options?: { providerId?: string; 
     const planned = await routeCompletion({
       messages: [
         { role: "system", content: PLANNER },
-        { role: "user", content: trimmed },
+        { role: "user", content: `Workspace: ${workspace}\n\n${trimmed}` },
       ],
       tools: [],
       providerId: options?.providerId,
@@ -63,7 +68,7 @@ export async function runHandoff(goal: string, options?: { providerId?: string; 
     });
     usage = addUsage(usage, planned.usage);
     const tasks = parsePlan(planned.text, trimmed, config.settings.maxAgents);
-    const job = await runFleet(tasks, { concurrency: config.settings.concurrency });
+    const job = await runFleet(tasks, { concurrency: config.settings.concurrency, workspace });
     for (const result of job.results) usage = addUsage(usage, result.usage);
 
     const workerNotes = job.results.map((result) => ({

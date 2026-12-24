@@ -166,16 +166,17 @@ export function createKeyfleetServer(): McpServer {
     "fleet_handoff",
     {
       description:
-        "Use this for as much of the job as possible. Give it the user's goal or the next hard chunk. Keyfleet plans the work, runs up to 20 agents on the user's API keys, and returns a short brief. Call it again if more hard work remains.",
+        "Use this for as much of the job as possible. Give it the user's goal or the next hard chunk. Pass workspace as the absolute path of the folder Codex or Cursor has open. Keyfleet plans the work, runs up to 20 agents on the user's API keys, and returns a short brief. Call it again if more hard work remains.",
       inputSchema: z.object({
         goal: z.string().min(1).describe("The user's goal, in a short paragraph."),
+        workspace: z.string().optional().describe("Absolute path of the open project folder. Use this for a game, OS, app, website, or any other project."),
         providerId: z.string().optional(),
         model: z.string().optional(),
       }),
     },
-    async ({ goal, providerId, model }) => {
+    async ({ goal, workspace, providerId, model }) => {
       try {
-        return textResult(await runHandoff(goal, { providerId, model }));
+        return textResult(await runHandoff(goal, { providerId, model, workspace }));
       } catch (error) {
         return errorResult(error);
       }
@@ -211,10 +212,11 @@ export function createKeyfleetServer(): McpServer {
     "fleet_run",
     {
       description:
-        "Run one sub-agent on the user's API keys. The agent can inspect the workspace and returns its result. Use this for a single delegated task so the tokens come from the user's providers.",
+        "Run one sub-agent on the user's API keys. The agent can inspect the workspace and returns its result. Pass workspace as the open project folder. Use this for a single delegated task so the tokens come from the user's providers.",
       inputSchema: z.object({
         prompt: z.string().min(1),
         title: z.string().optional(),
+        workspace: z.string().optional().describe("Absolute path of the open project folder."),
         providerId: z.string().optional(),
         model: z.string().optional(),
       }),
@@ -223,7 +225,7 @@ export function createKeyfleetServer(): McpServer {
       try {
         const job = await runFleet([
           { title: args.title, prompt: args.prompt, providerId: args.providerId, model: args.model },
-        ]);
+        ], { workspace: args.workspace });
         const result = job.results[0];
         if (!result) return textResult(job);
         return textResult({
@@ -249,12 +251,13 @@ export function createKeyfleetServer(): McpServer {
       inputSchema: z.object({
         tasks: z.array(z.union([z.string().min(1), taskSchema])).min(1).max(20),
         concurrency: z.number().int().min(1).max(20).optional(),
+        workspace: z.string().optional().describe("Absolute path of the open project folder."),
       }),
     },
-    async ({ tasks, concurrency }) => {
+    async ({ tasks, concurrency, workspace }) => {
       try {
         const normalized: FanoutTask[] = tasks.map((task) => (typeof task === "string" ? { prompt: task } : task));
-        const job = await runFleet(normalized, { concurrency });
+        const job = await runFleet(normalized, { concurrency, workspace });
         return textResult({
           jobId: job.id,
           status: job.status,

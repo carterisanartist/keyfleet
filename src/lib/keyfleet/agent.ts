@@ -35,7 +35,7 @@ export async function runAgent(task: FanoutTask, index: number): Promise<AgentRe
   let model: string | undefined;
   let attempts: AgentResult["attempts"] = [];
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 4 * 60_000);
+  const timer = setTimeout(() => controller.abort(), 8 * 60_000);
 
   try {
     if (!task.prompt.trim()) throw new Error("Task prompt is empty.");

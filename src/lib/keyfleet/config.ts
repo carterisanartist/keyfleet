@@ -1,3 +1,5 @@
+import { AsyncLocalStorage } from "node:async_hooks";
+import fsSync from "node:fs";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { envKeyFor, PRESET_BY_ID, PRESETS } from "./presets";
@@ -6,6 +8,7 @@ import { maskSecret } from "./redact";
 import type { FleetConfig, FleetSettings, ProviderKind, ProviderRecord, PublicProvider } from "./types";
 
 const ID_PATTERN = /^[a-z0-9][a-z0-9_-]{0,40}$/;
+const callWorkspace = new AsyncLocalStorage<string>();
 
 let writeChain: Promise<unknown> = Promise.resolve();
 
@@ -118,13 +121,40 @@ async function writeConfig(config: FleetConfig): Promise<void> {
   await fs.chmod(target, 0o600).catch(() => undefined);
 }
 
+async function withConfigLock<T>(run: () => Promise<T>): Promise<T> {
+  await ensureHome();
+  const lock = `${configPath()}.lock`;
+  const started = Date.now();
+  while (true) {
+    try {
+      const handle = await fs.open(lock, "wx", 0o600);
+      try {
+        await handle.writeFile(`${process.pid}\n`);
+        return await run();
+      } finally {
+        await handle.close().catch(() => undefined);
+        await fs.unlink(lock).catch(() => undefined);
+      }
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+      const age = await fs.stat(lock).then((stat) => Date.now() - stat.mtimeMs).catch(() => 0);
+      if (age > 30_000) {
+        await fs.unlink(lock).catch(() => undefined);
+        continue;
+      }
+      if (Date.now() - started > 10_000) throw new Error("Keyfleet config is busy. Try that save again.");
+      await new Promise((resolve) => setTimeout(resolve, 40));
+    }
+  }
+}
+
 export function updateConfig(mutator: (config: FleetConfig) => FleetConfig | Promise<FleetConfig>): Promise<FleetConfig> {
-  const run = writeChain.then(async () => {
+  const run = writeChain.then(() => withConfigLock(async () => {
     const current = await loadConfig();
     const next = normalizeConfig(await mutator(current));
     await writeConfig(next);
     return next;
-  });
+  }));
   writeChain = run.catch(() => undefined);
   return run;
 }
@@ -199,10 +229,45 @@ export function toPublicProvider(provider: ResolvedProvider): PublicProvider {
   };
 }
 
+function existingDirectory(value: string | undefined): string | undefined {
+  const trimmed = value?.trim();
+  if (!trimmed) return undefined;
+  const resolved = path.resolve(trimmed);
+  try {
+    if (fsSync.statSync(resolved).isDirectory()) return resolved;
+  } catch {
+    return undefined;
+  }
+  return undefined;
+}
+
+export function requireWorkspace(value: string): string {
+  const resolved = path.resolve(value.trim());
+  let stat;
+  try {
+    stat = fsSync.statSync(resolved);
+  } catch {
+    throw new Error(`Workspace does not exist: ${resolved}`);
+  }
+  if (!stat.isDirectory()) throw new Error(`Workspace is not a folder: ${resolved}`);
+  return resolved;
+}
+
+export function withCallWorkspace<T>(workspace: string | undefined, run: () => Promise<T>): Promise<T> {
+  if (!workspace?.trim()) return run();
+  return callWorkspace.run(requireWorkspace(workspace), run);
+}
+
 export function workspaceRoot(config: FleetConfig): string {
-  const fromEnv = process.env.KEYFLEET_WORKSPACE?.trim();
-  const chosen = fromEnv || config.settings.workspace || process.cwd();
-  return path.resolve(chosen);
+  const fromCall = callWorkspace.getStore();
+  if (fromCall) return fromCall;
+  const fromEnv = existingDirectory(process.env.KEYFLEET_WORKSPACE);
+  if (fromEnv) return fromEnv;
+  const saved = existingDirectory(config.settings.workspace);
+  if (saved) return saved;
+  const launched = existingDirectory(process.env.KEYFLEET_LAUNCH_CWD);
+  if (launched) return launched;
+  return path.resolve(process.cwd());
 }
 
 export async function saveProvider(input: {
