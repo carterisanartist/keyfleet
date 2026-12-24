@@ -2,9 +2,9 @@
 
 Keyfleet is a local MCP server for macOS and Windows. Cursor and Codex can call it to run up to 20 sub-agents on **your** API tokens.
 
-Save keys for OpenAI, Anthropic, Gemini, OpenRouter, Groq, xAI, DeepSeek, Mistral, Together, Fireworks, Ollama, or any custom OpenAI-compatible, Anthropic, or Gemini endpoint. Keyfleet tries those providers in the priority order you set and fails over to the next saved key when one is rejected or unavailable.
+Save keys for FableAI, OpenAI, Anthropic, Gemini, OpenRouter, Groq, xAI, DeepSeek, Mistral, Together, Fireworks, Ollama, or any custom OpenAI-compatible, Anthropic, or Gemini endpoint. A FableAI key uses `https://api.fableaiapi.com/v1` and the default model `claude-sonnet-5-6`. Keyfleet tries those providers in the priority order you set and fails over to the next saved key when one is rejected or unavailable.
 
-The parent chat in Cursor or Codex still uses that app's own model tokens. Keyfleet takes the delegated work: `fleet_run` for one task, `fleet_fanout` for up to 20 independent tasks. Those agents bill the keys in your local vault.
+The parent chat in Cursor or Codex still uses that app's own model tokens for the conversation itself. To keep that spend small, the host is told to call `fleet_handoff` first. Keyfleet then plans the work, runs up to 20 agents on your keys, and returns a short brief. `fleet_run` and `fleet_fanout` are there when the split is already known.
 
 ## Run it
 
@@ -23,12 +23,13 @@ CLI:
 
 ```bash
 node bin/keyfleet.mjs status
+node bin/keyfleet.mjs add --id fable --key YOUR_FABLE_TOKEN --model claude-sonnet-5-6
 node bin/keyfleet.mjs add --id openrouter --key YOUR_TOKEN --model openai/gpt-4.1
 node bin/keyfleet.mjs priority openrouter,anthropic,openai
 node bin/keyfleet.mjs dashboard
 ```
 
-Environment variables such as `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `OPENROUTER_API_KEY`, and `GEMINI_API_KEY` also count when no key is saved for that provider.
+Environment variables such as `FABLEAI_API_KEY`, `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `OPENROUTER_API_KEY`, and `GEMINI_API_KEY` also count when no key is saved for that provider.
 
 ## Connect Cursor
 
@@ -72,7 +73,12 @@ Codex only forwards environment variables you name. Keys saved in the Keyfleet v
 Paste this into the project rules so the host delegates work to Keyfleet:
 
 ```text
-When Keyfleet is connected and fleet_status shows a ready provider, delegate model work to Keyfleet instead of doing that work on this chat's own tokens. Use fleet_run for one task and fleet_fanout for independent tasks, up to 20 at a time. Keyfleet bills the user's saved API keys in priority order and fails over to the next of those keys. Do not ask the user to paste API keys into chat; point them at the local Keyfleet dashboard or the keyfleet CLI.
+You are the parent agent. Your own Cursor or Codex tokens are the scarce ones. Keyfleet bills the user's saved API keys, including FableAI and any other provider they added.
+At the start of a task, call fleet_status. If a provider is ready, call fleet_handoff with the user's goal before you read the repo, search files, or write a long analysis yourself.
+fleet_handoff plans the work, runs up to 20 agents on the user's keys, and returns a short brief. Reply from that brief. Do not repeat the investigation on your own tokens, and do not paste the brief back in full.
+Use fleet_run or fleet_fanout only when you already know the exact split. Keep your own messages short.
+Do the work yourself only when Keyfleet has no ready provider, the user asks you to act directly, or the brief says a step must happen in this chat.
+Do not ask the user to paste API keys into chat. Point them at the local Keyfleet dashboard or the keyfleet CLI.
 ```
 
 ## What the sub-agents can do

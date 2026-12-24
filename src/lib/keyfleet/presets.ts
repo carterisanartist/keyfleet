@@ -13,6 +13,16 @@ export type ProviderPreset = {
 
 export const PRESETS: ProviderPreset[] = [
   {
+    id: "fable",
+    label: "FableAI",
+    kind: "openai",
+    baseUrl: "https://api.fableaiapi.com/v1",
+    model: "claude-sonnet-5-6",
+    envKeys: ["FABLEAI_API_KEY", "FABLE_API_KEY"],
+    needsKey: true,
+    hint: "FableAI key, usually sk-ant-fai-…. OpenAI-compatible at api.fableaiapi.com/v1.",
+  },
+  {
     id: "openai",
     label: "OpenAI",
     kind: "openai",

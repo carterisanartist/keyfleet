@@ -8,6 +8,29 @@ function tomlPath(value: string): string {
   return value.replace(/\\/g, "\\\\");
 }
 
+export const HOST_RULE = `You are the parent agent. Your own Cursor or Codex tokens are the scarce ones. Keyfleet bills the user's saved API keys, including FableAI and any other provider they added.
+At the start of a task, call fleet_status. If a provider is ready, call fleet_handoff with the user's goal before you read the repo, search files, or write a long analysis yourself.
+fleet_handoff plans the work, runs up to 20 agents on the user's keys, and returns a short brief. Reply from that brief. Do not repeat the investigation on your own tokens, and do not paste the brief back in full.
+Use fleet_run or fleet_fanout only when you already know the exact split. Keep your own messages short.
+Do the work yourself only when Keyfleet has no ready provider, the user asks you to act directly, or the brief says a step must happen in this chat.
+Do not ask the user to paste API keys into chat. Point them at the local Keyfleet dashboard or the keyfleet CLI.`;
+
+export async function hostStatus() {
+  const status = await fleetStatus();
+  return {
+    readyCount: status.readyCount,
+    nextProvider: status.nextProvider
+      ? { id: status.nextProvider.id, label: status.nextProvider.label, model: status.nextProvider.model }
+      : null,
+    ready: status.providers.filter((provider) => provider.ready).map((provider) => ({
+      id: provider.id,
+      model: provider.model,
+    })),
+    workspace: status.workspace,
+    instruction: HOST_RULE,
+  };
+}
+
 export async function fleetStatus() {
   const config = await loadConfig();
   const providers = listResolved(config).map(toPublicProvider);
@@ -59,7 +82,7 @@ KEYFLEET_WORKSPACE = "${tomlPath(workspace)}"
     install: {
       cursor: JSON.stringify(cursorConfig, null, 2),
       codex: codexConfig,
-      rule: `When Keyfleet is connected and fleet_status shows a ready provider, delegate model work to Keyfleet instead of doing that work on this chat's own tokens. Use fleet_run for one task and fleet_fanout for independent tasks, up to 20 at a time. Keyfleet bills the user's saved API keys in priority order and fails over to the next of those keys. Do not ask the user to paste API keys into chat; point them at the local Keyfleet dashboard or the keyfleet CLI.`,
+      rule: HOST_RULE,
     },
   };
 }

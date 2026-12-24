@@ -5,7 +5,9 @@ import { removeProvider, saveProvider, saveSettings, setPriority } from "../lib/
 import { runFleet, readJob } from "../lib/keyfleet/jobs";
 import { listResolved, loadConfig } from "../lib/keyfleet/config";
 import { complete } from "../lib/keyfleet/providers";
-import { fleetStatus } from "../lib/keyfleet/status";
+import { runHandoff } from "../lib/keyfleet/handoff";
+import { listModels } from "../lib/keyfleet/providers";
+import { HOST_RULE, hostStatus } from "../lib/keyfleet/status";
 import type { FanoutTask, ProviderKind } from "../lib/keyfleet/types";
 
 function textResult(payload: unknown, isError = false) {
@@ -31,8 +33,7 @@ export function createKeyfleetServer(): McpServer {
   const server = new McpServer(
     { name: "keyfleet", version: "1.0.0" },
     {
-      instructions:
-        "Keyfleet runs sub-agents on the user's own API keys. When fleet_status shows a ready provider, delegate model work to fleet_run or fleet_fanout instead of doing that work on Cursor or Codex account tokens. fleet_fanout accepts up to 20 independent tasks and bills the user's keys in saved priority order. Never ask the user to paste API keys into chat; they belong in the local Keyfleet dashboard or CLI.",
+      instructions: HOST_RULE,
     },
   );
 
@@ -40,12 +41,12 @@ export function createKeyfleetServer(): McpServer {
     "fleet_status",
     {
       description:
-        "Show which of the user's API providers are ready, the priority order Keyfleet will bill, and the workspace sub-agents can read. Call this before delegating work.",
+        "Call this first. Returns which user providers are ready and the instruction to hand work to fleet_handoff so the parent chat spends fewer of its own tokens.",
       inputSchema: z.object({}),
     },
     async () => {
       try {
-        return textResult(await fleetStatus());
+        return textResult(await hostStatus());
       } catch (error) {
         return errorResult(error);
       }
@@ -69,8 +70,9 @@ export function createKeyfleetServer(): McpServer {
     },
     async (args) => {
       try {
+        const fableKey = args.apiKey?.startsWith("sk-ant-fai-");
         await saveProvider({
-          id: args.id,
+          id: fableKey && args.id === "custom" ? "fable" : args.id,
           label: args.label,
           kind: args.kind as ProviderKind | undefined,
           baseUrl: args.baseUrl,
@@ -78,7 +80,7 @@ export function createKeyfleetServer(): McpServer {
           apiKey: args.apiKey,
           enabled: args.enabled,
         });
-        return textResult(await fleetStatus());
+        return textResult(await hostStatus());
       } catch (error) {
         return errorResult(error);
       }
@@ -94,7 +96,7 @@ export function createKeyfleetServer(): McpServer {
     async ({ id }) => {
       try {
         await removeProvider(id);
-        return textResult(await fleetStatus());
+        return textResult(await hostStatus());
       } catch (error) {
         return errorResult(error);
       }
@@ -112,7 +114,7 @@ export function createKeyfleetServer(): McpServer {
     async ({ priority }) => {
       try {
         await setPriority(priority);
-        return textResult(await fleetStatus());
+        return textResult(await hostStatus());
       } catch (error) {
         return errorResult(error);
       }
@@ -161,6 +163,51 @@ export function createKeyfleetServer(): McpServer {
   );
 
   server.registerTool(
+    "fleet_handoff",
+    {
+      description:
+        "Preferred tool. Give it the user's goal. Keyfleet plans the work, runs up to 20 agents on the user's API keys, and returns a short brief. Use this before reading the repo yourself so the parent chat spends fewer tokens.",
+      inputSchema: z.object({
+        goal: z.string().min(1).describe("The user's goal, in a short paragraph."),
+        providerId: z.string().optional(),
+        model: z.string().optional(),
+      }),
+    },
+    async ({ goal, providerId, model }) => {
+      try {
+        return textResult(await runHandoff(goal, { providerId, model }));
+      } catch (error) {
+        return errorResult(error);
+      }
+    },
+  );
+
+  server.registerTool(
+    "fleet_models",
+    {
+      description: "List model ids from one saved provider, including FableAI and custom gateways.",
+      inputSchema: z.object({ id: z.string() }),
+    },
+    async ({ id }) => {
+      try {
+        const config = await loadConfig();
+        const provider = listResolved(config).find((item) => item.id === id);
+        if (!provider) throw new Error(`Unknown provider: ${id}`);
+        if (!provider.ready) throw new Error(`${provider.label} is not ready.`);
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 30_000);
+        try {
+          return textResult({ id, models: await listModels(provider, controller.signal) });
+        } finally {
+          clearTimeout(timer);
+        }
+      } catch (error) {
+        return errorResult(error);
+      }
+    },
+  );
+
+  server.registerTool(
     "fleet_run",
     {
       description:
@@ -177,7 +224,17 @@ export function createKeyfleetServer(): McpServer {
         const job = await runFleet([
           { title: args.title, prompt: args.prompt, providerId: args.providerId, model: args.model },
         ]);
-        return textResult(job.results[0] ?? job);
+        const result = job.results[0];
+        if (!result) return textResult(job);
+        return textResult({
+          ok: result.ok,
+          providerId: result.providerId,
+          model: result.model,
+          text: result.text.slice(0, 4000),
+          error: result.error,
+          usage: result.usage,
+          jobId: job.id,
+        });
       } catch (error) {
         return errorResult(error);
       }
@@ -207,7 +264,7 @@ export function createKeyfleetServer(): McpServer {
             ok: result.ok,
             providerId: result.providerId,
             model: result.model,
-            text: result.text,
+            text: result.text.slice(0, 1500),
             error: result.error,
             usage: result.usage,
             durationMs: result.durationMs,
@@ -252,7 +309,7 @@ export function createKeyfleetServer(): McpServer {
     async (args) => {
       try {
         await saveSettings(args);
-        return textResult(await fleetStatus());
+        return textResult(await hostStatus());
       } catch (error) {
         return errorResult(error);
       }

@@ -71,6 +71,12 @@ export function normalizeConfig(raw: unknown): FleetConfig {
   const priority = Array.isArray(input.priority)
     ? input.priority.filter((id): id is string => typeof id === "string" && ID_PATTERN.test(id))
     : [];
+  if (!priority.includes("fable")) priority.unshift("fable");
+  const legacyTail = priority.length > 1 && priority[priority.length - 1] === "fable" && !providers.fable;
+  if (legacyTail) {
+    priority.pop();
+    priority.unshift("fable");
+  }
   const settingsInput = (input.settings ?? {}) as Partial<FleetSettings>;
   const settings: FleetSettings = {
     maxAgents: clampInt(settingsInput.maxAgents, 20, 1, 20),

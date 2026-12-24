@@ -9,6 +9,8 @@ import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
 import { loadConfig, saveProvider, setPriority } from "./config";
 import { fleetStatus } from "./status";
 import { runFleet } from "./jobs";
+import { parsePlan, runHandoff } from "./handoff";
+import { PRESET_BY_ID } from "./presets";
 import { resolveWorkspacePath } from "./workspace";
 
 async function withHome(run: (home: string) => Promise<void>) {
@@ -49,6 +51,27 @@ function startMock(handler: (body: { model?: string; messages?: { role: string; 
     });
   });
 }
+
+test("fable is a built-in OpenAI-compatible provider", () => {
+  const fable = PRESET_BY_ID.get("fable");
+  assert.equal(fable?.baseUrl, "https://api.fableaiapi.com/v1");
+  assert.equal(fable?.model, "claude-sonnet-5-6");
+});
+
+test("older vaults put fable first when it was missing", async () => {
+  await withHome(async (home) => {
+    await fs.writeFile(path.join(home, "config.json"), JSON.stringify({ priority: ["openai", "anthropic"], providers: {}, settings: {} }));
+    const status = await fleetStatus();
+    assert.equal(status.priority[0], "fable");
+  });
+});
+
+test("planner json becomes fleet tasks", () => {
+  const tasks = parsePlan('{"tasks":[{"title":"One","prompt":"Read README"},{"title":"Two","prompt":"List routes"}]}', "fallback", 20);
+  assert.equal(tasks.length, 2);
+  assert.equal(tasks[1]?.prompt, "List routes");
+  assert.equal(parsePlan("no json", "fallback goal", 20)[0]?.prompt, "fallback goal");
+});
 
 test("workspace paths cannot escape the root", () => {
   const root = path.resolve("/tmp/keyfleet-root");
@@ -164,6 +187,42 @@ test("failover uses the next saved key when the first provider rejects the call"
   });
 });
 
+test("handoff plans, runs workers, and returns a short brief", async () => {
+  await withHome(async () => {
+    const mock = await startMock((body) => {
+      const system = body.messages?.find((message) => message.role === "system")?.content ?? "";
+      const user = body.messages?.filter((message) => message.role === "user").at(-1)?.content ?? "";
+      let content = "worker note";
+      if (system.includes("Return JSON only")) {
+        content = '{"tasks":[{"title":"Readme","prompt":"Summarize the readme"},{"title":"Routes","prompt":"List the routes"}]}';
+      } else if (system.includes("short brief")) {
+        content = "Brief: the workspace is Keyfleet and the routes are listed.";
+      } else if (user.includes("Task:\n")) {
+        content = `handled ${user.split("Task:\n")[1]}`;
+      }
+      return {
+        choices: [{ message: { content } }],
+        usage: { prompt_tokens: 4, completion_tokens: 3 },
+      };
+    });
+    try {
+      await saveProvider({
+        id: "fable",
+        baseUrl: mock.url,
+        model: "claude-sonnet-5-6",
+        apiKey: "sk-ant-fai-test-key",
+      });
+      const result = await runHandoff("Explain this repo");
+      assert.equal(result.taskCount, 2);
+      assert.match(result.brief, /Brief:/);
+      assert.equal(result.providerId, "fable");
+      assert.equal(result.usage.inputTokens > 0, true);
+    } finally {
+      await mock.close();
+    }
+  });
+});
+
 test("MCP lists fleet tools over stdio", async () => {
   const home = await fs.mkdtemp(path.join(os.tmpdir(), "keyfleet-mcp-"));
   const transport = new StdioClientTransport({
@@ -177,12 +236,14 @@ test("MCP lists fleet tools over stdio", async () => {
     await client.connect(transport);
     const listed = await client.listTools();
     const names = listed.tools.map((tool) => tool.name);
-    for (const name of ["fleet_status", "fleet_run", "fleet_fanout", "fleet_save_provider", "fleet_set_priority"]) {
+    for (const name of ["fleet_status", "fleet_handoff", "fleet_run", "fleet_fanout", "fleet_save_provider", "fleet_set_priority", "fleet_models"]) {
       assert.equal(names.includes(name), true);
     }
     const status = await client.callTool({ name: "fleet_status", arguments: {} });
     const text = status.content?.[0] && "text" in status.content[0] ? status.content[0].text : "";
     assert.match(text, /readyCount/);
+    assert.match(text, /fleet_handoff/);
+    assert.equal(text.includes("install"), false);
   } finally {
     await client.close();
     await fs.rm(home, { recursive: true, force: true });

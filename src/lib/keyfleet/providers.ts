@@ -5,11 +5,13 @@ import type { ChatMessage, Completion, ToolCall, Usage } from "./types";
 export class ProviderError extends Error {
   status: number;
   retryable: boolean;
+  retryAfterMs: number;
 
-  constructor(message: string, status: number, retryable: boolean) {
+  constructor(message: string, status: number, retryable: boolean, retryAfterMs = 0) {
     super(message);
     this.status = status;
     this.retryable = retryable;
+    this.retryAfterMs = retryAfterMs;
   }
 }
 
@@ -22,13 +24,21 @@ export type ToolSpec = {
 const EMPTY_USAGE: Usage = { inputTokens: 0, outputTokens: 0 };
 
 function retryableStatus(status: number): boolean {
-  return status === 408 || status === 409 || status === 429 || status >= 500 || status === 401 || status === 403 || status === 404;
+  return status === 402 || status === 408 || status === 409 || status === 429 || status >= 500 || status === 401 || status === 403 || status === 404;
+}
+
+function retryAfterMs(response: Response): number {
+  const header = response.headers.get("retry-after");
+  if (!header) return 0;
+  const seconds = Number(header);
+  if (Number.isFinite(seconds) && seconds >= 0) return Math.min(15_000, Math.round(seconds * 1000));
+  return 0;
 }
 
 async function readError(response: Response, apiKey: string): Promise<ProviderError> {
   const body = redactSecrets(await response.text().catch(() => ""), [apiKey]).slice(0, 500);
   const message = body ? `HTTP ${response.status}: ${body}` : `HTTP ${response.status}`;
-  return new ProviderError(message, response.status, retryableStatus(response.status));
+  return new ProviderError(message, response.status, retryableStatus(response.status), retryAfterMs(response));
 }
 
 function joinUrl(baseUrl: string, suffix: string): string {
@@ -300,6 +310,28 @@ async function completeGoogle(
   };
 }
 
+async function completeOnce(
+  provider: ResolvedProvider,
+  model: string,
+  messages: ChatMessage[],
+  tools: ToolSpec[],
+  signal: AbortSignal,
+): Promise<Completion> {
+  if (provider.kind === "anthropic") return completeAnthropic(provider, model, messages, tools, signal);
+  if (provider.kind === "google") return completeGoogle(provider, model, messages, tools, signal);
+  return completeOpenAI(provider, model, messages, tools, signal);
+}
+
+function sleep(ms: number, signal: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(resolve, ms);
+    signal.addEventListener("abort", () => {
+      clearTimeout(timer);
+      reject(new ProviderError("Provider call aborted", 0, true));
+    }, { once: true });
+  });
+}
+
 export async function complete(
   provider: ResolvedProvider,
   model: string,
@@ -307,17 +339,46 @@ export async function complete(
   tools: ToolSpec[],
   signal: AbortSignal,
 ): Promise<Completion> {
-  try {
-    if (provider.kind === "anthropic") return await completeAnthropic(provider, model, messages, tools, signal);
-    if (provider.kind === "google") return await completeGoogle(provider, model, messages, tools, signal);
-    return await completeOpenAI(provider, model, messages, tools, signal);
-  } catch (error) {
-    if (tools.length && error instanceof ProviderError && error.status === 400 && /tool/i.test(error.message)) {
-      return complete(provider, model, messages, [], signal);
+  let lastError: unknown;
+  for (let attempt = 0; attempt < 4; attempt += 1) {
+    try {
+      return await completeOnce(provider, model, messages, tools, signal);
+    } catch (error) {
+      lastError = error;
+      if (tools.length && error instanceof ProviderError && error.status === 400 && /tool/i.test(error.message)) {
+        return complete(provider, model, messages, [], signal);
+      }
+      const rateLimited = error instanceof ProviderError && error.status === 429;
+      if (!rateLimited || attempt === 3 || signal.aborted) break;
+      const wait = error.retryAfterMs || 1000 * 2 ** attempt;
+      await sleep(wait, signal);
     }
-    if (error instanceof ProviderError) throw error;
-    throw new ProviderError(error instanceof Error ? error.message : "Provider call failed", 0, true);
   }
+  if (lastError instanceof ProviderError) throw lastError;
+  throw new ProviderError(lastError instanceof Error ? lastError.message : "Provider call failed", 0, true);
+}
+
+export async function listModels(provider: ResolvedProvider, signal: AbortSignal): Promise<string[]> {
+  const headers: Record<string, string> = {};
+  let url = joinUrl(provider.baseUrl, "/models");
+  if (provider.kind === "anthropic") {
+    url = joinUrl(provider.baseUrl, "/v1/models");
+    headers["x-api-key"] = provider.apiKey;
+    headers["anthropic-version"] = "2023-06-01";
+  } else if (provider.kind === "google") {
+    url = joinUrl(provider.baseUrl, "/models");
+    headers["x-goog-api-key"] = provider.apiKey;
+  } else if (provider.apiKey) {
+    headers.authorization = `Bearer ${provider.apiKey}`;
+  }
+  const response = await fetch(url, { headers, signal });
+  if (!response.ok) throw await readError(response, provider.apiKey);
+  const json = (await response.json()) as { data?: { id?: string }[]; models?: { name?: string; id?: string }[] };
+  const ids = [
+    ...(json.data ?? []).map((item) => item.id),
+    ...(json.models ?? []).map((item) => item.id || item.name?.replace(/^models\//, "")),
+  ].filter((id): id is string => Boolean(id));
+  return [...new Set(ids)].slice(0, 80);
 }
 
 export function emptyUsage(): Usage {

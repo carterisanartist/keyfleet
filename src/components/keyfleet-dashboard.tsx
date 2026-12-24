@@ -42,18 +42,21 @@ async function api<T>(url: string, init?: RequestInit): Promise<T> {
 }
 
 export function KeyfleetDashboard({ initialStatus }: { initialStatus: Status }) {
-  const openrouter = initialStatus.presets.find((preset) => preset.id === "openrouter");
+  const fable = initialStatus.presets.find((preset) => preset.id === "fable");
   const [status, setStatus] = useState<Status | null>(initialStatus);
   const [loadError, setLoadError] = useState("");
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState("");
-  const [presetId, setPresetId] = useState("openrouter");
+  const [presetId, setPresetId] = useState("fable");
   const [customId, setCustomId] = useState("");
   const [apiKey, setApiKey] = useState("");
-  const [model, setModel] = useState(openrouter?.model ?? "");
-  const [baseUrl, setBaseUrl] = useState(openrouter?.baseUrl ?? "");
+  const [model, setModel] = useState(fable?.model ?? "");
+  const [baseUrl, setBaseUrl] = useState(fable?.baseUrl ?? "");
   const [kind, setKind] = useState<"openai" | "anthropic" | "google">("openai");
+  const [models, setModels] = useState<string[]>([]);
   const [tasks, setTasks] = useState("Summarize what this workspace is for.\nList the main entry points.\nNote any obvious missing setup.");
+  const [goal, setGoal] = useState("Explain what this workspace does and name the files a new contributor should read first.");
+  const [brief, setBrief] = useState("");
   const [job, setJob] = useState<FleetJob | null>(null);
 
   const selectedPreset = status?.presets.find((preset) => preset.id === presetId);
@@ -304,11 +307,60 @@ export function KeyfleetDashboard({ initialStatus }: { initialStatus: Status }) 
                 </div>
                 <div className="flex flex-col gap-1.5">
                   <Label htmlFor="api-key">API token</Label>
-                  <Input id="api-key" type="password" autoComplete="off" value={apiKey} onChange={(event) => setApiKey(event.target.value)} placeholder={selectedPreset?.needsKey === false ? "Optional for local models" : "Paste the token"} />
+                  <Input
+                    id="api-key"
+                    type="password"
+                    autoComplete="off"
+                    value={apiKey}
+                    onChange={(event) => {
+                      const next = event.target.value;
+                      setApiKey(next);
+                      if (next.startsWith("sk-ant-fai-")) {
+                        const preset = status.presets.find((item) => item.id === "fable");
+                        setPresetId("fable");
+                        if (preset) {
+                          setModel(preset.model);
+                          setBaseUrl(preset.baseUrl);
+                          setKind(preset.kind);
+                        }
+                      }
+                    }}
+                    placeholder={selectedPreset?.needsKey === false ? "Optional for local models" : "Paste any provider token"}
+                  />
                 </div>
-                <Button disabled={busy !== "" || (presetId === "custom" && !customId.trim())} onClick={saveProvider}>
-                  {busy === "save" ? "Saving" : "Save provider"}
-                </Button>
+                <div className="flex flex-wrap gap-2">
+                  <Button disabled={busy !== "" || (presetId === "custom" && !customId.trim())} onClick={saveProvider}>
+                    {busy === "save" ? "Saving" : "Save provider"}
+                  </Button>
+                  <Button
+                    variant="outline"
+                    disabled={busy !== "" || !status.providers.find((provider) => provider.id === (presetId === "custom" ? customId.trim() : presetId))?.ready}
+                    onClick={() => run("models", async () => {
+                      const id = presetId === "custom" ? customId.trim() : presetId;
+                      const result = await api<{ models: string[] }>("/api/models", {
+                        method: "POST",
+                        headers: { "content-type": "application/json" },
+                        body: JSON.stringify({ id }),
+                      });
+                      setModels(result.models);
+                      setNotice(result.models.length ? `Loaded ${result.models.length} models from ${id}.` : `${id} returned no model list.`);
+                    })}
+                  >
+                    {busy === "models" ? "Loading models" : "Load models"}
+                  </Button>
+                </div>
+                {models.length ? (
+                  <select
+                    className="h-8 rounded-lg border border-input bg-transparent px-2.5 text-sm"
+                    value={models.includes(model) ? model : ""}
+                    onChange={(event) => setModel(event.target.value)}
+                  >
+                    <option value="">Pick a listed model</option>
+                    {models.map((item) => (
+                      <option key={item} value={item}>{item}</option>
+                    ))}
+                  </select>
+                ) : null}
               </CardContent>
             </Card>
 
@@ -356,7 +408,33 @@ export function KeyfleetDashboard({ initialStatus }: { initialStatus: Status }) 
           </div>
         </TabsContent>
 
-        <TabsContent value="fleet" className="mt-4">
+        <TabsContent value="fleet" className="mt-4 flex flex-col gap-4">
+          <Card>
+            <CardHeader>
+              <CardTitle>Hand off the goal</CardTitle>
+              <CardDescription>Keyfleet plans the work, runs it on your keys, and returns a short brief the parent agent can answer from.</CardDescription>
+            </CardHeader>
+            <CardContent className="flex flex-col gap-3">
+              <Textarea value={goal} onChange={(event) => setGoal(event.target.value)} className="min-h-24" />
+              <Button
+                className="w-fit"
+                disabled={busy !== "" || readyProviders.length === 0 || !goal.trim()}
+                onClick={() => run("handoff", async () => {
+                  const result = await api<{ brief: string; taskCount: number; providerId: string; usage: { inputTokens: number; outputTokens: number } }>("/api/handoff", {
+                    method: "POST",
+                    headers: { "content-type": "application/json" },
+                    body: JSON.stringify({ goal }),
+                  });
+                  setBrief(result.brief);
+                  setNotice(`Handoff used ${result.taskCount} agents on ${result.providerId}. Your key billed about ${result.usage.inputTokens + result.usage.outputTokens} tokens.`);
+                  await refresh();
+                })}
+              >
+                {busy === "handoff" ? "Handing off" : "Hand off on my keys"}
+              </Button>
+              {brief ? <p className="whitespace-pre-wrap rounded-lg border border-border px-3 py-3 text-sm">{brief}</p> : null}
+            </CardContent>
+          </Card>
           <Card>
             <CardHeader>
               <CardTitle>Run a fleet</CardTitle>
