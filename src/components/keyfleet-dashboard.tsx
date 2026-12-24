@@ -143,7 +143,7 @@ export function KeyfleetDashboard({ initialStatus }: { initialStatus: Status }) 
   if (!status) {
     return (
       <main className="mx-auto flex min-h-full w-full max-w-3xl flex-col justify-center px-4 py-16">
-        <p className="text-sm tracking-[0.2em] text-primary uppercase">Keyfleet</p>
+        <p className="font-heading text-2xl font-bold tracking-tight">CarterWare</p>
         <h1 className="mt-3 text-3xl font-medium tracking-tight">Loading your key vault</h1>
         <p className="mt-3 text-muted-foreground">Reading local providers, priority, and workspace.</p>
       </main>
@@ -154,10 +154,13 @@ export function KeyfleetDashboard({ initialStatus }: { initialStatus: Status }) 
     <main className="mx-auto flex w-full max-w-6xl flex-col gap-6 px-4 py-6 sm:px-6 sm:py-10">
       <header className="flex flex-col gap-4 border-b border-border pb-6 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <p className="text-sm tracking-[0.22em] text-primary uppercase">CarterWare</p>
-          <h1 className="mt-2 max-w-2xl text-4xl font-medium tracking-tight sm:text-5xl">Keyfleet runs on your keys.</h1>
+          <div className="flex items-center gap-3">
+            <span aria-hidden className="grid size-11 place-items-center rounded-[12px] bg-primary font-serif text-[1.85rem] italic leading-none text-white">C</span>
+            <span className="font-heading text-2xl font-bold tracking-tight">CarterWare</span>
+          </div>
+          <h1 className="mt-4 max-w-2xl text-4xl font-semibold tracking-tight sm:text-5xl">Keyfleet runs on your keys.</h1>
           <p className="mt-3 max-w-2xl text-base text-muted-foreground">
-            Save any provider token here. In Codex, say the work should go through Keyfleet. Up to 20 sub-agents bill these keys.
+            Save the tokens here. In Codex, say the work goes through Keyfleet. Up to 20 sub-agents bill these keys.
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
