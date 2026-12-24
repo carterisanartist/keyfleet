@@ -6,17 +6,21 @@ Save keys for FableAI, OpenAI, Anthropic, Gemini, OpenRouter, Groq, xAI, DeepSee
 
 ## Install
 
-You need Node.js 20 or newer. From this folder:
+You need Node.js 20 or newer and Git.
 
 Mac or Linux:
 
 ```bash
+git clone https://github.com/carterisanartist/keyfleet.git
+cd keyfleet
 sh install.sh
 ```
 
 Windows:
 
 ```powershell
+git clone https://github.com/carterisanartist/keyfleet.git
+cd keyfleet
 powershell -ExecutionPolicy Bypass -File install.ps1
 ```
 
